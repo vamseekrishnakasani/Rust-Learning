@@ -1,0 +1,61 @@
+# CI for rust-learning: checks every PR before it can merge
+
+name: CI
+
+# Controls when the workflow will run
+on:
+  # Every PR into main (and when its title is edited)
+  pull_request:
+    branches: [ "main" ]
+    types: [ opened, edited, synchronize, reopened ]
+  # After a merge, confirm main is still green
+  push:
+    branches: [ "main" ]
+  # Allows you to run this workflow manually from the Actions tab
+  workflow_dispatch:
+
+# A newer push to the same PR/branch cancels the older, still-running CI run
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Least privilege: the CI token can only read the repo, never write to it
+permissions:
+  contents: read
+
+jobs:
+  # Job 1: PR title must start with a ticket ID like "RL-1:"
+  title:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check PR title has ticket ID
+        # Title passed via env var (safer than inlining it in the script)
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          echo "PR title: $TITLE"
+          echo "$TITLE" | grep -Eq '^RL-[0-9]+:' || { echo "Title must start with RL-<n>:"; exit 1; }
+
+  # Job 2: format, lint and test every Rust project under rust/
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      # Checks-out your repository so the job can access it
+      - uses: actions/checkout@v4
+
+      - name: fmt, clippy and tests
+        run: |
+          # No rust/ folder yet = nothing to check
+          if [ ! -d rust ]; then echo "No rust/ folder yet, skipping"; exit 0; fi
+
+          # Every folder with a Cargo.toml is one project.
+          # -print0 + read -d '' keeps paths with spaces intact; target/ is build output, so skip it.
+          find rust -name Cargo.toml -not -path '*/target/*' -print0 |
+          while IFS= read -r -d '' manifest; do
+            dir=$(dirname "$manifest")
+            echo "== $dir =="
+            # fmt --check: code must be formatted with `cargo fmt`
+            # clippy -D warnings: any lint warning fails the build
+            (cd "$dir" && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test)
+          done
