@@ -1,6 +1,7 @@
 [package]
-name = "myRustLearning"
+name = "rust_learning"
 version = "0.1.0"
 edition = "2024"
+default-run = "rust_learning"
 
 [dependencies]
